@@ -7,8 +7,12 @@ from lxml import etree
 import json
 import numpy as np
 import logging
+from datetime import datetime, timedelta
 
-logging.basicConfig(stream=sys.stdout, level=logging.DEBUG)
+# Quiet unless something is wrong: cron mails any output
+logging.basicConfig(level=logging.WARNING)
+
+MIN_STATIONS = 5000  # France has ~10k; fewer means a broken download
 
 
 def get_stations():
@@ -38,10 +42,13 @@ class JsData():
         if not os.path.exists(self.directory):
             os.mkdir(self.directory)
 
-    def write_markers(self, addressPoints):
-        with open(os.path.join(self.directory, "address_points.js"), "w") as h:
-            h.write("var addressPoints=")
+    def write_markers(self, addressPoints, data_time):
+        # Write then rename, so visitors never load a half-written file
+        path = os.path.join(self.directory, "address_points.js")
+        with open(path + ".tmp", "w") as h:
+            h.write("var dataTime=%s;\nvar addressPoints=" % json.dumps(data_time))
             json.dump(addressPoints, h, separators=(',', ':'))
+        os.replace(path + ".tmp", path)
 
 
 def get_coords(pdv, stations):
@@ -114,8 +121,17 @@ def parse_xml(filename):
 
             addressPoints.append(addressPoint)
 
+    if len(addressPoints) < MIN_STATIONS:
+        logging.error("only %d stations, keeping the previous data", len(addressPoints))
+        sys.exit(1)
+
+    # Newest price in the file: tells whether the government data itself is fresh
+    data_time = max(tree.xpath('/pdv_liste/pdv/prix/@maj'))
+    if datetime.strptime(data_time, "%Y-%m-%d %H:%M:%S") < datetime.now() - timedelta(days=1):
+        logging.warning("government data is old: newest price is from %s", data_time)
+
     reject_outliers_prices(addressPoints)
-    output.write_markers(addressPoints)
+    output.write_markers(addressPoints, data_time[:16])
 
 
 def reject_outliers_prices(addressPoints, reject_factor=10):
