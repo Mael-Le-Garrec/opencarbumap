@@ -106,6 +106,7 @@
     .popup th { text-align: left; font-weight: normal; color: #666; }
     .popup td { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .popup tr.stale td { color: #999; }
+    .popup .route { float: right; margin-left: 12px; }
   </style>
 </head>
 
@@ -128,6 +129,15 @@
     function frDate(d) { return d ? d.split('-').reverse().join('/') : ''; }
     function isStale(d) { return !d || Date.now() - Date.parse(d) > STALE_DAYS * 864e5; }
     // Station names come from OpenStreetMap, which anyone can edit
+    // Directions link: Android lets the user pick their app (Maps, Waze, OsmAnd...) via geo:,
+    // iOS has no geo: so use Apple Maps, desktops get OpenStreetMap directions
+    function routeUrl(lat, lng, label) {
+        if (/Android/i.test(navigator.userAgent))
+            return 'geo:' + lat + ',' + lng + '?q=' + lat + ',' + lng + '(' + encodeURIComponent(label) + ')';
+        if (/iPhone|iPad|iPod/i.test(navigator.userAgent))
+            return 'https://maps.apple.com/?daddr=' + lat + ',' + lng;
+        return 'https://www.openstreetmap.org/directions?route=%3B' + lat + '%2C' + lng;
+    }
     function esc(s) { return String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'); }
 
     // Linear-interpolated quantile of a sorted array (same as numpy's default)
@@ -197,6 +207,7 @@
             var dates = (p[5] && typeof p[5] === 'object') ? p[5] : {};
 
             var html = '<div class="popup">' + (brand ? '<b>' + esc(brand) + '</b><br>' : '') + esc(city) +
+                '<a class="route" target="_blank" rel="noopener" href="' + esc(routeUrl(p[0], p[1], brand || city)) + '">Itinéraire</a>' +
                 '<table><tr><th>Carburant</th><th>Prix</th><th>Mis à jour</th></tr>';
             for (var fuel in prices) {
                 html += '<tr' + (isStale(dates[fuel]) ? ' class="stale"' : '') + '><td>' + esc(fuel) + '</td><td>' +
@@ -205,7 +216,7 @@
             html += '</table></div>';
 
             var marker = L.marker([p[0], p[1]], {title: brand || city});
-            marker.bindPopup(html);
+            marker.bindPopup(html, {autoPanPaddingTopLeft: [10, 130]});  // keep clear of the fuel bar
             marker.prices = prices;
             marker.dates = dates;
             return marker;
