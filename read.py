@@ -3,7 +3,6 @@
 import os
 import sys
 import os.path
-from datetime import datetime, timedelta
 from lxml import etree
 import json
 import numpy as np
@@ -71,30 +70,16 @@ def get_id(pdv):
     return pdv.get('id')
 
 
-def check_price_update(prices, node, delta={'days': 14}):
-    time_delta = timedelta(**delta)
-    now = datetime.now()
-    pdv_date = datetime.strptime(node.get('maj'), "%Y-%m-%d %H:%M:%S")
-
-    # If the last update was before <time_delta>, return a warning
-    prices[node.get('nom')] = float(node.get('valeur'))
-
-    if pdv_date + time_delta < now:
-        d = node.get('maj').split(' ')[0]
-        return d
-    return None
-
-
 def get_children(pdv):
     prices = {}
+    dates = {}  # fuel -> 'YYYY-MM-DD' of its last price update
     sold_out = []
     city = ''
-    remark = None
 
     for child in pdv:
-        # Check that the last update wasn't too long ago
         if child.tag == "prix":
-            remark = check_price_update(prices, child)
+            prices[child.get('nom')] = float(child.get('valeur'))
+            dates[child.get('nom')] = child.get('maj').split(' ')[0]
 
         if child.tag == "rupture":
             sold_out.append(child.get('nom'))
@@ -103,7 +88,7 @@ def get_children(pdv):
             # Sometimes ville is empty
             city = child.text.title() if child.text else None
 
-    return prices, city, sold_out, remark
+    return prices, city, sold_out, dates
 
 
 def parse_xml(filename):
@@ -117,7 +102,7 @@ def parse_xml(filename):
     for pdv in tree.xpath('/pdv_liste/pdv'):
         addressPoint = []
         latitude, longitude, brand = get_coords(pdv, stations)
-        fuels, city, sold_out, remark = get_children(pdv)
+        fuels, city, sold_out, dates = get_children(pdv)
 
         if latitude and longitude and fuels:
             addressPoint.append(latitude)
@@ -125,7 +110,7 @@ def parse_xml(filename):
             addressPoint.append(city)
             addressPoint.append(fuels)
             addressPoint.append(brand)
-            addressPoint.append(remark)
+            addressPoint.append(dates)
 
             addressPoints.append(addressPoint)
 

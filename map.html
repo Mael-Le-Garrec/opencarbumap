@@ -1,371 +1,299 @@
-<html>
+<!DOCTYPE html>
+<html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Carburants</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.0.3/leaflet.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.0.3/leaflet.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/5.10.3/math.min.js"></script>
-
-  <link rel="stylesheet" href="./dist/MarkerCluster.css" />
-  <link rel="stylesheet" href="./dist/MarkerCluster.Default.css" />
-  <script src="./dist/leaflet.markercluster-src.js"></script>
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prix des carburants</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js"></script>
   <script src="./json/address_points.js"></script>
 
   <style>
-        html, body {
-            width: 100%;
-            height: 100%;
-            margin: 0;
-            padding: 0;
-        }
+    html, body, #map { width: 100%; height: 100%; margin: 0; }
 
-        #map{ width: 100%; height: 100%; }
+    body, .leaflet-container { font: 13px/1.4 system-ui, sans-serif; }
 
-    table{
-      font-size: small;
-      border-spacing: 10px 2px;
+    /* Fuel chips + options, top left */
+    .fuel-bar {
+        background: rgba(255, 255, 255, 0.95);
+        border-radius: 8px;
+        padding: 6px;
+        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+        max-width: calc(100vw - 40px);
+    }
+    .fuels { display: flex; flex-wrap: wrap; gap: 4px; }
+    .fuels label {
+        padding: 3px 10px;
+        border: 1px solid #8a96a3;
+        border-radius: 14px;
+        cursor: pointer;
+        user-select: none;
+    }
+    .fuels input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .fuels label:has(input:checked) { background: #23303d; border-color: #23303d; color: #fff; }
+    .fuels label:has(input:focus-visible), .fuel-bar button:focus-visible { outline: 2px solid #2a6fdb; outline-offset: 2px; }
+    .options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+    .options label { cursor: pointer; }
+    .fuel-bar button {
+        font: inherit;
+        padding: 3px 10px;
+        border: 1px solid #8a96a3;
+        border-radius: 14px;
+        background: #fff;
+        cursor: pointer;
     }
 
-    .thupdate{
-      white-space: nowrap;
-    }
-
-    .leaflet-popup-content {
-        min-width: 130px;
-    }
+    /* Pinch to zoom on phones: the buttons only take room there */
+    @media (max-width: 600px) { .leaflet-control-zoom { display: none; } }
 
     #price-range-box {
         position: absolute;
-        bottom: 40px;
+        bottom: 30px;
         left: 50%;
         transform: translateX(-50%);
         z-index: 1000;
+        max-width: calc(100% - 20px);
+        box-sizing: border-box;
         background: rgba(255, 255, 255, 0.95);
-        border: 1px solid #cfcfcf;
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 6px 10px;
-        font-size: 13px;
         white-space: nowrap;
-        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
     }
+    .legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+    .legend .bar { display: flex; }
+    .legend .bar span { width: 16px; height: 10px; background: var(--c); }
 
-    .gas-control-title {
-        font-weight: bold;
-        margin-bottom: 4px;
+    /* cheap -> expensive */
+    .q0 { --c: #1b7a3a; color: #fff; }
+    .q1 { --c: #66b84a; color: #000; }
+    .q2 { --c: #c8d93a; color: #000; }
+    .q3 { --c: #f2b134; color: #000; }
+    .q4 { --c: #e4572e; color: #fff; }
+    .q5 { --c: #9e1b32; color: #fff; }
+
+    .price-pin {
+        background: var(--c);
+        border: 1px solid rgba(0, 0, 0, 0.35);
+        border-radius: 10px;
+        font: bold 11px/18px system-ui, sans-serif;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
     }
+    .price-pin small { font-weight: normal; }
+    .price-pin::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: -6px;
+        margin-left: -5px;
+        border: 5px solid transparent;
+        border-bottom: 0;
+        border-top-color: var(--c);
+    }
+    /* Price not updated for a week: probably wrong, so fade it */
+    .price-pin.stale { opacity: 0.45; }
+
+    /* Clusters show a count, not a price: keep them neutral so they don't borrow price colours */
+    .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large { background: rgba(60, 60, 70, 0.25); }
+    .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div { background: rgba(60, 60, 70, 0.8); color: #fff; }
+
+    .popup table { border-spacing: 10px 2px; margin-left: -10px; }
+    .popup th { text-align: left; font-weight: normal; color: #666; }
+    .popup td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .popup tr.stale td { color: #999; }
   </style>
-
-  <script type="text/javascript">
-    // Update or remove a query parameter while preserving hash fragments.
-    function updateQueryString(key, value, url) {
-        if (!url) url = window.location.href;
-      var re = new RegExp("([?&])" + key + "=.*?(&|#|$)(.*)", "gi"),
-          hash;
-
-      if (re.test(url)) {
-          if (typeof value !== 'undefined' && value !== null) {
-              return url.replace(re, '$1' + key + "=" + value + '$2$3');
-          } 
-          else {
-              hash = url.split('#');
-              url = hash[0].replace(re, '$1$3').replace(/(&|\?)$/, '');
-              if (typeof hash[1] !== 'undefined' && hash[1] !== null) {
-                  url += '#' + hash[1];
-              }
-              return url;
-          }
-      }
-      else {
-          if (typeof value !== 'undefined' && value !== null) {
-              var separator = url.indexOf('?') !== -1 ? '&' : '?';
-              hash = url.split('#');
-              url = hash[0] + separator + key + '=' + value;
-              if (typeof hash[1] !== 'undefined' && hash[1] !== null) {
-                  url += '#' + hash[1];
-              }
-              return url;
-          }
-          else {
-              return url;
-              }
-      }
-    }
-
-    // Small custom control used to toggle dynamic coloring.
-    L.Control.CheckBox = L.Control.extend({
-        options: {
-            position: 'topleft',
-            checked: false,
-            name: 'checkbox',
-            label: 'CheckBox'
-        },
-        initialize: function(options) {
-          L.Util.setOptions(this, options)
-        },
-        onAdd: function(map) {
-            var div = L.DomUtil.create('div', 'leaflet-control-layers leaflet-control-layers-expanded');
-            var input = L.DomUtil.create('input', '', div);
-            input.type = 'checkbox';
-            input.checked = this.options.checked;
-            var label = L.DomUtil.create('span', '', div);
-            label.innerHTML = this.options.label;
-            
-            L.DomEvent.disableClickPropagation(div);
-            L.DomEvent.disableScrollPropagation(div);
-            L.DomEvent.on(input, 'click', function() { input.checked ? map.fire('onCheckbox-' + this.options.name) : map.fire('offCheckbox-' + this.options.name); }, this);
-            return div;
-        },
-    });
-    L.control.checkBox = function(opts) {
-        return new L.Control.CheckBox(opts);
-    };
-
-    // Create icons for markers
-    var iconColors = ['blue', 'green', 'yellow', 'orange', 'red', 'black'];
-    var icons = {};
-    for (var i = 0; i < iconColors.length; i++) {
-        icons[i] = L.icon({
-            iconUrl: './images/marker-icon-'+iconColors[i]+'.png',
-            shadowUrl: './images/marker-shadow.png',
-            iconSize: [25, 41],
-            iconAnchor: [12, 41],
-            popupAnchor: [1, -34],
-            shadowSize: [41, 41]
-        });
-    }
-
-  </script>
 </head>
 
 <body>
-
-
   <div id="map"></div>
-    <div id="price-range-box">Loading visible prices...</div>
+  <div id="price-range-box">Chargement des prix…</div>
 
-  <script type="text/javascript">
-    function findCurrentLayer(map, overlayMaps) {
-        for (var name in overlayMaps) {
-            if (map.hasLayer(overlayMaps[name])) {
-                return overlayMaps[name];
-            }
-        }
+  <script>
+    var fuel_list = ['E10', 'E85', 'GPLc', 'Gazole', 'SP95', 'SP98'];
+    var STALE_DAYS = 7;
+
+    // Ticked fuels come from ?gas=E10,SP95 (older links use ?gas="Gazole")
+    var selected = (new URLSearchParams(location.search).get('gas') || '')
+        .replace(/"/g, '').split(',').filter(f => fuel_list.includes(f));
+    if (!selected.length) selected = ['Gazole'];
+
+    var dynamic = true;
+
+    function fmt(price) { return price.toFixed(3).replace('.', ','); }
+    function frDate(d) { return d ? d.split('-').reverse().join('/') : ''; }
+    function isStale(d) { return !d || Date.now() - Date.parse(d) > STALE_DAYS * 864e5; }
+    // Station names come from OpenStreetMap, which anyone can edit
+    function esc(s) { return String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'); }
+
+    // Linear-interpolated quantile of a sorted array (same as numpy's default)
+    function quantile(sorted, p) {
+        var i = (sorted.length - 1) * p, lo = Math.floor(i);
+        return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (i - lo);
     }
 
-    function colorizeMarkers(layer, dynamic, bounds) {
-        if (!layer) {
-            return;
-        }
-
-        var visibleMarkers = [];
-        layer.eachLayer(function(marker) {
-            if (!dynamic || bounds.contains(marker.getLatLng())) {
-                visibleMarkers.push(marker);
-            }
+    // Price pill, coloured by class 0 (cheapest) .. 5 (priciest).
+    // With several fuels ticked, the pill also names the fuel the price is for.
+    function priceIcon(cls, best, showFuel) {
+        var w = showFuel ? 80 : 46;
+        return L.divIcon({
+            className: 'price-pin q' + cls + (isStale(best.date) ? ' stale' : ''),
+            html: fmt(best.price) + (showFuel ? ' <small>' + best.fuel + '</small>' : ''),
+            iconSize: [w, 20],
+            iconAnchor: [w / 2, 26],
+            popupAnchor: [0, -26]
         });
+    }
 
-        if (!visibleMarkers.length) {
-            return;
+    // Cheapest price among the ticked fuels, or undefined if the station sells none of them
+    function bestPrice(marker) {
+        var best;
+        for (var fuel of selected) {
+            var price = marker.prices[fuel];
+            if (price !== undefined && (!best || price < best.price))
+                best = {fuel: fuel, price: price, date: marker.dates[fuel]};
         }
+        return best;
+    }
 
-        // Get all prices for a specific fuel
-        var prices = [...visibleMarkers].map(x => x.prices[layer.name]);
-        // Get the 6 quantiles for this range of prices
-        var quantiles = math.quantileSeq(prices, [1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6]);
-
-        // Set the color following quantiles
-        for (var marker of visibleMarkers) {
-            var iconSet = false;
-            for (var index in quantiles) {
-                if (marker.prices[layer.name] <= quantiles[index]) {
-                    marker.setIcon(icons[index]);
-                    iconSet = true;
-                    break;
-                }
-            }
-            if (!iconSet) marker.setIcon(icons[5]);
+    function colorizeMarkers(bounds) {
+        var markers = stations.getLayers().filter(m => !dynamic || bounds.contains(m.getLatLng()));
+        if (!markers.length) return;
+        var sorted = markers.map(m => m.best.price).sort((a, b) => a - b);
+        var limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
+        var showFuel = selected.length > 1;
+        for (var m of markers) {
+            var cls = limits.findIndex(q => m.best.price <= q);
+            m.setIcon(priceIcon(cls < 0 ? 5 : cls, m.best, showFuel));
         }
     }
 
-    // Display the min/max prices for the currently visible stations in the selected fuel layer.
-    function updateVisiblePriceRange(layer, bounds) {
-        var minPrice = Infinity;
-        var maxPrice = -Infinity;
-        var visibleCount = 0;
+    // Legend: min/max of the visible stations' best price
+    function updateVisiblePriceRange(bounds) {
         var box = document.getElementById('price-range-box');
-
-        if (!box || !layer) {
+        if (!selected.length) {
+            box.textContent = 'Cochez un carburant pour voir les prix';
             return;
         }
-
-        layer.eachLayer(function(marker) {
-            if (!bounds.contains(marker.getLatLng())) {
-                return;
-            }
-
-            var price = marker.prices[layer.name];
-            if (typeof price !== 'number' || isNaN(price)) {
-                return;
-            }
-
-            visibleCount += 1;
-            if (price < minPrice) minPrice = price;
-            if (price > maxPrice) maxPrice = price;
-        });
-
-        if (visibleCount === 0) {
-            box.innerHTML = "<center>" + layer.name + ': no visible station in current view</center>';
+        var prices = stations.getLayers().filter(m => bounds.contains(m.getLatLng())).map(m => m.best.price);
+        var name = selected.join(' / ');
+        if (!prices.length) {
+            box.textContent = name + ' : aucune station dans la zone affichée';
             return;
         }
-
-        box.innerHTML = "<center>" + layer.name + ' visible prices <br> min: ' + minPrice.toFixed(3) + '€/L, max: ' + maxPrice.toFixed(3) + '€/L</center>';
+        box.innerHTML = '<b>' + name + '</b> dans la zone affichée' +
+            '<div class="legend">moins cher ' + fmt(Math.min(...prices)) + ' €' +
+            '<span class="bar"><span class="q0"></span><span class="q1"></span><span class="q2"></span><span class="q3"></span><span class="q4"></span><span class="q5"></span></span>' +
+            fmt(Math.max(...prices)) + ' € plus cher</div>';
     }
 
-    function initializeMarkers(map, fuel_list) {
-        // Initialize Layers for each fuel
-        var overlayMaps = {};
-        for (var idx in fuel_list) {
-            var markers = L.markerClusterGroup({
-                removeOutsideVisibleBounds: true,
-                disableClusteringAtZoom: 11,
-                maxClusterRadius: 60
-            });
-            markers.name = fuel_list[idx];
-            overlayMaps[fuel_list[idx]] = markers;
-        }
+    function initializeMarkers() {
+        return addressPoints.map(function(p) {
+            var city = p[2] || '', prices = p[3], brand = p[4];
+            var dates = (p[5] && typeof p[5] === 'object') ? p[5] : {};
 
-        // Create markers with pop-up
-        for (var index in addressPoints) {
-            var lat = addressPoints[index][0];
-            var lng = addressPoints[index][1];
-            var city = addressPoints[index][2];
-            var prices = addressPoints[index][3];
-            var brand = addressPoints[index][4];
-            var remark = addressPoints[index][5];
-            var title;
-
-            // Check brand
-            if (brand) {
-                  title = '<b>' + brand + '</b>' + '<br>' + city;
-            } else {
-                title = city;
+            var html = '<div class="popup">' + (brand ? '<b>' + esc(brand) + '</b><br>' : '') + esc(city) +
+                '<table><tr><th>Carburant</th><th>Prix</th><th>Mis à jour</th></tr>';
+            for (var fuel in prices) {
+                html += '<tr' + (isStale(dates[fuel]) ? ' class="stale"' : '') + '><td>' + esc(fuel) + '</td><td>' +
+                    fmt(prices[fuel]) + ' €/L</td><td>' + frDate(dates[fuel]) + '</td></tr>';
             }
-            title += "<br>";
+            html += '</table></div>';
 
-            // Check remark
-            remark = remark ? remark : "";
-            
-            // Create a table for the prices, so it's more pleasant to look at
-            title += "<table>"
-            title += "<thead><tr>"
-            if (remark)
-              title += "<th>Type</th><th>Prix</th><th class='thupdate' >Dernière MàJ</th>"
-            else
-              title += "<th>Type</th><th>Prix</th>"
-            title += "</tr></thead>"
-            title += "<tbody>"
-            for (var fuel_name in prices) {
-                  title += "<tr><td>" + fuel_name + "</td><td>" + prices[fuel_name].toFixed(3) + "€/L </td>";
-
-                  if (remark)
-                    title += "<td class='thupdate'>" + remark + "</td>";
-                  title += "</tr>";
-            }
-            title += "</tbody>"
-            title += "</table>"
-
-            var marker = L.marker(new L.LatLng(lat, lng), {title: city});
-            marker.bindPopup(title);
+            var marker = L.marker([p[0], p[1]], {title: brand || city});
+            marker.bindPopup(html);
             marker.prices = prices;
-
-            for (var fuel_name in prices) {
-                if (overlayMaps[fuel_name]) {
-                    overlayMaps[fuel_name].addLayer(marker);
-                }
-            }
-        }
-        return overlayMaps;
-    }
-
-    // Background tiles
-    var tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-        {
-          type: 'map',
-          maxZoom: 19,
-          minZoom: 2,
-          attribution: '© <a href="https://openstreetmap.org/copyright" rel="nofollow">OpenStreetMap</a> contributors, ' +
-                       '<a href="https://creativecommons.org/licenses/by-sa/2.0/" rel="nofollow">CC-BY-SA</a>',
+            marker.dates = dates;
+            return marker;
         });
+    }
 
     var map = L.map('map', {
-        center: L.latLng(46, 5.2),
-        zoom: 6, 
-        zoomDelta: 1,
-        wheelPxPerZoomLevel: 120,
-        layers: [tiles]
+        center: [46, 5.2],
+        zoom: 6,
+        zoomControl: false,
+        wheelPxPerZoomLevel: 120
     });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        minZoom: 2,
+        attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(map);
 
-    // Initialize the map
-    var fuel_list = ['E10', 'E85', 'GPLc', 'Gazole', 'SP95', 'SP98'];
-    var overlayMaps = initializeMarkers(map, fuel_list);
-    map.addLayer(overlayMaps["Gazole"]);
-        var gasControl = L.control.layers(overlayMaps, null, {
-            position: 'topleft',
-            collapsed: false
-        }).addTo(map);
-        var gasControlContainer = gasControl.getContainer();
-        var gasControlList = gasControlContainer.querySelector('.leaflet-control-layers-list');
-        var gasControlTitle = L.DomUtil.create('div', 'gas-control-title');
-        gasControlTitle.textContent = 'Gas';
-        if (gasControlList) {
-            gasControlContainer.insertBefore(gasControlTitle, gasControlList);
-        } else {
-            gasControlContainer.appendChild(gasControlTitle);
-        }
-    L.control.scale().addTo(map);
+    var allMarkers = initializeMarkers();
+    var stations = L.markerClusterGroup({
+        removeOutsideVisibleBounds: true,
+        disableClusteringAtZoom: 11,
+        maxClusterRadius: 60
+    }).addTo(map);
 
-    // The gas can be passed in the URI, check if we've got it
-    const queryString = window.location.search;
-    const urlParams = new URLSearchParams(queryString);
-        var selectedGas = null;
-        try {
-            selectedGas = JSON.parse(urlParams.get('gas'));
-        } catch (e) {
-            selectedGas = null;
-        }
-    if (selectedGas in overlayMaps){
-      var currentLayer = findCurrentLayer(map, overlayMaps);
-      map.removeLayer(currentLayer);
-      map.addLayer(overlayMaps[selectedGas]);
+    function update() {
+        colorizeMarkers(map.getBounds());
+        updateVisiblePriceRange(map.getBounds());
     }
 
-    var dynamic = false;
-    map.on('onCheckbox-dynamic', function() { dynamic = true; });
-    map.on('offCheckbox-dynamic', function() { dynamic = false; });
-      
-    // Update the URI with the selected gas when the layer change, i.e. a different gas is selected
-    map.on('baselayerchange', function() {
-        var layerName = findCurrentLayer(map, overlayMaps).name;
-        var params = encodeURIComponent(JSON.stringify(layerName));
-        var newUrl = updateQueryString('gas', params);
-        history.pushState({}, null, newUrl);
-    });
+    // Show only stations selling at least one ticked fuel
+    function refresh() {
+        for (var m of allMarkers) m.best = bestPrice(m);
+        stations.clearLayers();
+        stations.addLayers(allMarkers.filter(m => m.best));
+        update();
+    }
 
-    map.on('load moveend baselayerchange onCheckbox-dynamic offCheckbox-dynamic', function() {
-        var layer = findCurrentLayer(map, overlayMaps);
-        if (!layer) {
-            return;
+    var FuelBar = L.Control.extend({
+        options: {position: 'topleft'},
+        onAdd: function() {
+            var div = L.DomUtil.create('div', 'fuel-bar');
+            div.innerHTML =
+                '<div class="fuels" role="group" aria-label="Carburants">' + fuel_list.map(f =>
+                    '<label><input type="checkbox" value="' + f + '"' + (selected.includes(f) ? ' checked' : '') + '>' + f + '</label>').join('') +
+                '</div><div class="options">' +
+                '<label><input type="checkbox" id="dynamic"' + (dynamic ? ' checked' : '') + '> Comparer avec les stations visibles</label>' +
+                '<button type="button" id="locate">Autour de moi</button></div>';
+            L.DomEvent.disableClickPropagation(div);
+            L.DomEvent.disableScrollPropagation(div);
+
+            div.querySelector('.fuels').addEventListener('change', function() {
+                selected = [...this.querySelectorAll('input:checked')].map(i => i.value);
+                var url = new URL(location);
+                url.searchParams.set('gas', selected.join(','));
+                history.replaceState(null, '', url);
+                refresh();
+            });
+            div.querySelector('#dynamic').addEventListener('change', function() {
+                dynamic = this.checked;
+                update();
+            });
+            div.querySelector('#locate').addEventListener('click', function() {
+                map.locate({setView: true, maxZoom: 13});
+            });
+            return div;
         }
-        colorizeMarkers(layer, dynamic, map.getBounds());
-        updateVisiblePriceRange(layer, map.getBounds());
     });
-    L.control.checkBox({name: 'dynamic', label: 'Colored dynamically'}).addTo(map);
+    new FuelBar().addTo(map);
+    L.control.zoom({position: 'topright'}).addTo(map);
+    L.control.scale({imperial: false}).addTo(map);
 
-    // Initial stats render before the first interaction event.
-    var initialLayer = findCurrentLayer(map, overlayMaps);
-    updateVisiblePriceRange(initialLayer, map.getBounds());
+    map.on('locationerror', function() {
+        alert('Impossible d’obtenir votre position. Vérifiez que la localisation est autorisée pour ce site.');
+    });
+    // Blue dot where the user is, inside a circle showing how precise the position is
+    var me;
+    map.on('locationfound', function(e) {
+        if (me) me.remove();
+        me = L.layerGroup([
+            L.circle(e.latlng, {radius: e.accuracy, weight: 1, color: '#2a6fdb', fillOpacity: 0.08, interactive: false}),
+            L.circleMarker(e.latlng, {radius: 7, weight: 3, color: '#fff', fillColor: '#2a6fdb', fillOpacity: 1})
+                .bindTooltip('Vous êtes ici')
+        ]).addTo(map);
+    });
+    map.on('moveend', update);
+
+    refresh();
   </script>
 </body>
 </html>
