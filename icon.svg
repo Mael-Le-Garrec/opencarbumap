@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#23303d"/>
+  <rect x="86" y="146" width="340" height="170" rx="85" fill="#66b84a"/>
+  <path d="M216 314 L296 314 L256 372 Z" fill="#66b84a"/>
+  <text x="256" y="280" font-family="DejaVu Sans, sans-serif" font-weight="bold" font-size="130" text-anchor="middle" fill="#000">€</text>
+</svg>

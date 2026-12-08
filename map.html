@@ -4,6 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Prix des carburants</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="theme-color" content="#23303d" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" />
@@ -63,6 +67,8 @@
         white-space: nowrap;
         box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
     }
+    #fresh { margin-top: 2px; font-size: 11px; color: #666; }
+    #fresh.old { color: #b3261e; font-weight: bold; }
     .legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
     .legend .bar { display: flex; }
     .legend .bar span { width: 16px; height: 10px; background: var(--c); }
@@ -112,7 +118,7 @@
 
 <body>
   <div id="map"></div>
-  <div id="price-range-box">Chargement des prix…</div>
+  <div id="price-range-box"><div id="range">Chargement des prix…</div><div id="fresh"></div></div>
 
   <script>
     var fuel_list = ['E10', 'E85', 'GPLc', 'Gazole', 'SP95', 'SP98'];
@@ -121,14 +127,14 @@
     // Ticked fuels come from ?gas=E10,SP95 (older links use ?gas="Gazole")
     var selected = (new URLSearchParams(location.search).get('gas') || '')
         .replace(/"/g, '').split(',').filter(f => fuel_list.includes(f));
-    if (!selected.length) selected = ['Gazole'];
+    // ...otherwise the visitor's last choice, otherwise Gazole
+    if (!selected.length) selected = (localStorage.getItem('fuels') || 'Gazole').split(',').filter(f => fuel_list.includes(f));
 
     var dynamic = true;
 
     function fmt(price) { return price.toFixed(3).replace('.', ','); }
     function frDate(d) { return d ? d.split('-').reverse().join('/') : ''; }
     function isStale(d) { return !d || Date.now() - Date.parse(d) > STALE_DAYS * 864e5; }
-    // Station names come from OpenStreetMap, which anyone can edit
     // Directions link: Android lets the user pick their app (Maps, Waze, OsmAnd...) via geo:,
     // iOS has no geo: so use Apple Maps, desktops get OpenStreetMap directions
     function routeUrl(lat, lng, label) {
@@ -138,6 +144,7 @@
             return 'https://maps.apple.com/?daddr=' + lat + ',' + lng;
         return 'https://www.openstreetmap.org/directions?route=%3B' + lat + '%2C' + lng;
     }
+    // Station names come from OpenStreetMap, which anyone can edit
     function esc(s) { return String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'); }
 
     // Linear-interpolated quantile of a sorted array (same as numpy's default)
@@ -171,20 +178,27 @@
     }
 
     function colorizeMarkers(bounds) {
-        var markers = stations.getLayers().filter(m => !dynamic || bounds.contains(m.getLatLng()));
-        if (!markers.length) return;
-        var sorted = markers.map(m => m.best.price).sort((a, b) => a - b);
+        var all = stations.getLayers();
+        var visible = all.filter(m => bounds.contains(m.getLatLng()));
+        var ranked = dynamic ? visible : all;
+        if (!ranked.length) return;
+        var sorted = ranked.map(m => m.best.price).sort((a, b) => a - b);
         var limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
         var showFuel = selected.length > 1;
-        for (var m of markers) {
+        // Off-screen markers get painted when they come into view (moveend)
+        for (var m of visible) {
             var cls = limits.findIndex(q => m.best.price <= q);
-            m.setIcon(priceIcon(cls < 0 ? 5 : cls, m.best, showFuel));
+            if (cls < 0) cls = 5;
+            var key = cls + m.best.fuel + m.best.price + showFuel;
+            if (m.iconKey === key) continue;
+            m.iconKey = key;
+            m.setIcon(priceIcon(cls, m.best, showFuel));
         }
     }
 
     // Legend: min/max of the visible stations' best price
     function updateVisiblePriceRange(bounds) {
-        var box = document.getElementById('price-range-box');
+        var box = document.getElementById('range');
         if (!selected.length) {
             box.textContent = 'Cochez un carburant pour voir les prix';
             return;
@@ -201,24 +215,27 @@
             fmt(Math.max(...prices)) + ' € plus cher</div>';
     }
 
+    // Built when the popup opens, not for all 10k stations up front
+    function popupHtml(marker) {
+        var p = marker.point, city = p[2] || '', brand = p[4];
+        var html = '<div class="popup">' + (brand ? '<b>' + esc(brand) + '</b><br>' : '') + esc(city) +
+            '<a class="route" target="_blank" rel="noopener" href="' + esc(routeUrl(p[0], p[1], brand || city)) + '">Itinéraire</a>' +
+            '<table><tr><th>Carburant</th><th>Prix</th><th>Mis à jour</th></tr>';
+        for (var fuel in marker.prices) {
+            var date = marker.dates[fuel];
+            html += '<tr' + (isStale(date) ? ' class="stale"' : '') + '><td>' + esc(fuel) + '</td><td>' +
+                fmt(marker.prices[fuel]) + ' €/L</td><td>' + frDate(date) + '</td></tr>';
+        }
+        return html + '</table></div>';
+    }
+
     function initializeMarkers() {
         return addressPoints.map(function(p) {
-            var city = p[2] || '', prices = p[3], brand = p[4];
-            var dates = (p[5] && typeof p[5] === 'object') ? p[5] : {};
-
-            var html = '<div class="popup">' + (brand ? '<b>' + esc(brand) + '</b><br>' : '') + esc(city) +
-                '<a class="route" target="_blank" rel="noopener" href="' + esc(routeUrl(p[0], p[1], brand || city)) + '">Itinéraire</a>' +
-                '<table><tr><th>Carburant</th><th>Prix</th><th>Mis à jour</th></tr>';
-            for (var fuel in prices) {
-                html += '<tr' + (isStale(dates[fuel]) ? ' class="stale"' : '') + '><td>' + esc(fuel) + '</td><td>' +
-                    fmt(prices[fuel]) + ' €/L</td><td>' + frDate(dates[fuel]) + '</td></tr>';
-            }
-            html += '</table></div>';
-
-            var marker = L.marker([p[0], p[1]], {title: brand || city});
-            marker.bindPopup(html, {autoPanPaddingTopLeft: [10, 130]});  // keep clear of the fuel bar
-            marker.prices = prices;
-            marker.dates = dates;
+            var marker = L.marker([p[0], p[1]], {title: p[4] || p[2] || ''});
+            marker.bindPopup(popupHtml, {autoPanPaddingTopLeft: [10, 130]});  // keep clear of the fuel bar
+            marker.point = p;
+            marker.prices = p[3];
+            marker.dates = (p[5] && typeof p[5] === 'object') ? p[5] : {};
             return marker;
         });
     }
@@ -238,8 +255,9 @@
     var allMarkers = initializeMarkers();
     var stations = L.markerClusterGroup({
         removeOutsideVisibleBounds: true,
-        disableClusteringAtZoom: 11,
-        maxClusterRadius: 60
+        // From town zoom on, only group stations whose price pills would overlap;
+        // at the deepest zoom a click fans them out
+        maxClusterRadius: z => z >= 11 ? 40 : 60
     }).addTo(map);
 
     function update() {
@@ -273,6 +291,7 @@
                 var url = new URL(location);
                 url.searchParams.set('gas', selected.join(','));
                 history.replaceState(null, '', url);
+                localStorage.setItem('fuels', selected.join(','));
                 refresh();
             });
             div.querySelector('#dynamic').addEventListener('change', function() {
@@ -303,6 +322,15 @@
         ]).addTo(map);
     });
     map.on('moveend', update);
+
+    // Newest price in the government data: makes a stalled update visible to everyone
+    if (typeof dataTime === 'string') {
+        var fresh = document.getElementById('fresh');
+        var old = Date.now() - Date.parse(dataTime.replace(' ', 'T')) > 2 * 864e5;
+        fresh.textContent = (old ? 'Données anciennes : prix au ' : 'Prix au ') +
+            frDate(dataTime.slice(0, 10)) + ' à ' + dataTime.slice(11, 16).replace(':', 'h');
+        fresh.classList.toggle('old', old);
+    }
 
     refresh();
   </script>
