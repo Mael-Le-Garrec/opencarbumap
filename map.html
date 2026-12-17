@@ -218,17 +218,37 @@
 
     function inBudget(price) { return maxPrice === null || price <= maxPrice; }
 
-    // Add/remove markers that crossed the price limit; only the ones that changed
-    function applyLimit() {
+    // Big additions are spread over several frames (chunkedLoading) so the page never freezes;
+    // meanwhile the group must not be touched: one full update runs once it is done
+    var adding = false, missed = false;
+    function addingDone(done, total) {
+        if (done < total) return;
+        adding = false;
+        if (missed) { missed = false; update(); }
+    }
+
+    // Add/remove markers of the list that crossed the price limit or lost their fuel; only the ones that changed
+    function applyLimit(list) {
+        if (adding) { missed = true; return; }
         var add = [], remove = [];
-        for (var m of candidates) {
-            var show = inBudget(m.best.price);
+        for (var m of list) {
+            var show = !!m.best && inBudget(m.best.price);
             if (show === m.shown) continue;
             m.shown = show;
             (show ? add : remove).push(m);
         }
-        if (remove.length) stations.removeLayers(remove);
-        if (add.length) stations.addLayers(add);
+        // Removing thousands one by one is slow (slider at its minimum): rebuild from the few that stay
+        var kept = allMarkers.filter(m => m.shown);
+        if (remove.length > kept.length) {
+            stations.clearLayers();
+            add = kept;
+        } else if (remove.length) {
+            stations.removeLayers(remove);
+        }
+        if (add.length) {
+            adding = true;
+            stations.addLayers(add, true);
+        }
     }
 
     function colorizeMarkers(visible) {
@@ -326,6 +346,7 @@
             var marker = L.marker([p[0], p[1]], {title: p[4] || p[2] || ''});
             marker.bindPopup(popupHtml, {autoPanPaddingTopLeft: [10, 130]});  // keep clear of the fuel bar
             marker.point = p;
+            marker.shown = false;
             marker.prices = p[3];
             marker.dates = (p[5] && typeof p[5] === 'object') ? p[5] : {};
             return marker;
@@ -349,16 +370,20 @@
         removeOutsideVisibleBounds: true,
         // From town zoom on, only group stations whose price pills would overlap;
         // at the deepest zoom a click fans them out
-        maxClusterRadius: z => z >= 11 ? 40 : 60
+        maxClusterRadius: z => z >= 11 ? 40 : 60,
+        chunkedLoading: true,
+        chunkInterval: 15,
+        chunkDelay: 5,
+        chunkProgress: addingDone
     }).addTo(map);
 
-    function visibleStations() {
-        var bounds = map.getBounds();
+    function visibleStations(pad) {
+        var bounds = map.getBounds().pad(pad || 0);
         return candidates.filter(m => bounds.contains(m.getLatLng()));
     }
 
     var limits;
-    function update() {
+    function update(sliding) {
         var visible = visibleStations();
         var ranked = dynamic ? visible : candidates;
         if (ranked.length) {
@@ -367,15 +392,15 @@
             limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
             for (var m of candidates) m.cls = classOf(m.best.price, limits);
         }
-        applyLimit();
+        // While sliding, only the stations around the view: the others catch up at the next moveend
+        applyLimit(sliding ? visibleStations(0.5) : allMarkers);
         colorizeMarkers(visible);
         updateLegend(visible, limits);
     }
 
     // Show only stations selling at least one ticked fuel
     function refresh() {
-        for (var m of allMarkers) { m.best = bestPrice(m); m.shown = false; }
-        stations.clearLayers();
+        for (var m of allMarkers) m.best = bestPrice(m);
         candidates = allMarkers.filter(m => m.best);
         update();
     }
@@ -386,7 +411,7 @@
         maxPrice = this.value === this.max ? null : this.value / 100;
         updateLegend(visibleStations(), limits);
         clearTimeout(sliderTimer);
-        sliderTimer = setTimeout(update, 150);
+        sliderTimer = setTimeout(() => update(true), 150);
     });
 
     var FuelBar = L.Control.extend({
@@ -438,7 +463,7 @@
                 .bindTooltip('Vous êtes ici')
         ]).addTo(map);
     });
-    map.on('moveend', update);
+    map.on('moveend', () => update());
 
     // Newest price in the government data: in the map's credits, and in red in the legend when the update has stalled
     if (typeof dataTime === 'string') {
