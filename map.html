@@ -16,83 +16,82 @@
   <script src="./json/address_points.js"></script>
 
   <style>
+    :root {
+        --accent: #2a6fdb;        /* focus rings, links; the JS location dot repeats it */
+        --ink: #23303d;           /* ticked fuel; same as theme-color */
+        --muted: #666;            /* secondary text */
+        --line: #8a96a3;          /* chip borders */
+        --pin-line: rgba(0, 0, 0, 0.35);
+        --panel-bg: rgba(255, 255, 255, 0.95);
+        --panel-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+    }
+
     html, body, #map { width: 100%; height: 100%; margin: 0; }
 
     body, .leaflet-container { font: 13px/1.4 system-ui, sans-serif; }
 
-    /* Fuel chips + options, top left */
-    .fuel-bar {
-        background: rgba(255, 255, 255, 0.95);
+    /* Keyboard focus, same ring everywhere */
+    button:focus-visible, .fuels label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Floating panels: fuel bar (top left) and price legend (bottom) */
+    .fuel-bar, #price-range-box {
+        background: var(--panel-bg);
         border-radius: 8px;
-        padding: 6px;
-        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
-        max-width: calc(100vw - 40px);
+        box-shadow: var(--panel-shadow);
     }
+
+    /* Fuel chips + options, top left */
+    .fuel-bar { padding: 6px; max-width: calc(100vw - 40px); }
     .fuels { display: flex; flex-wrap: wrap; gap: 4px; }
-    .fuels label {
+    .fuels input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .fuels label, .fuel-bar button {
         padding: 3px 10px;
-        border: 1px solid #8a96a3;
+        border: 1px solid var(--line);
         border-radius: 14px;
         cursor: pointer;
-        user-select: none;
     }
-    .fuels input { position: absolute; opacity: 0; width: 0; height: 0; }
-    .fuels label:has(input:checked) { background: #23303d; border-color: #23303d; color: #fff; }
-    .fuels label:has(input:focus-visible), .fuel-bar button:focus-visible { outline: 2px solid #2a6fdb; outline-offset: 2px; }
+    .fuels label { user-select: none; }
+    .fuels label:has(input:checked) { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .fuel-bar button { font: inherit; background: #fff; }
     .options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
     .options label { cursor: pointer; }
-    .fuel-bar button {
-        font: inherit;
-        padding: 3px 10px;
-        border: 1px solid #8a96a3;
-        border-radius: 14px;
-        background: #fff;
-        cursor: pointer;
-    }
 
     /* Pinch to zoom on phones: the buttons only take room there */
     @media (max-width: 600px) { .leaflet-control-zoom { display: none; } }
 
+    /* Price legend, bottom centre */
     #price-range-box {
         position: absolute;
         bottom: 30px;
         left: 50%;
         transform: translateX(-50%);
         z-index: 1000;
-        max-width: calc(100% - 20px);
+        width: min(400px, calc(100% - 20px));
         box-sizing: border-box;
-        background: rgba(255, 255, 255, 0.95);
-        border-radius: 8px;
-        padding: 6px 10px;
-        white-space: nowrap;
-        box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
-    }
-    #fresh { margin-top: 2px; font-size: 11px; color: #666; }
-    /* Colour classes double as toggles: tap one to hide those stations */
-    .classes { display: flex; gap: 3px; margin-top: 4px; }
-    .classes button {
-        flex: 1;
-        min-width: 42px;
-        min-height: 32px;
-        padding: 0 2px;
-        border: 1px solid rgba(0, 0, 0, 0.35);
-        border-radius: 6px;
-        background: var(--c);
-        font: bold 11px system-ui, sans-serif;
+        padding: 8px 10px;
         font-variant-numeric: tabular-nums;
-        cursor: pointer;
     }
-    .classes button[aria-pressed="false"] {
-        background: repeating-linear-gradient(135deg, #fff 0 4px, #ddd 4px 8px);
-        border: 2px dashed var(--c);
-        color: #777;
-        text-decoration: line-through;
-    }
-    .classes button:focus-visible, .hint button:focus-visible { outline: 2px solid #2a6fdb; outline-offset: 2px; }
-    .hint { display: flex; justify-content: space-between; align-items: center; gap: 8px;
-            margin-top: 3px; font-size: 11px; color: #666; white-space: normal; }
-    .hint button { font: inherit; color: #2a6fdb; background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; }
-    #fresh.old { color: #b3261e; font-weight: bold; }
+    #fresh { margin-top: 4px; font-size: 12px; color: #b3261e; font-weight: bold; }
+
+    .legend-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; }
+    .legend-head span { font-size: 12px; color: var(--muted); }
+    .legend-head span b { font-size: 14px; color: var(--ink); }
+    /* min | bars over slider | max */
+    .scale { display: flex; align-items: flex-end; gap: 8px; margin-top: 2px; }
+    .scale[hidden] { display: none; }
+    .scale > span { line-height: 1.25; padding-bottom: 5px; }
+    .scale > span:last-child { text-align: right; }
+    .scale small { display: block; font-size: 11px; color: var(--muted); }
+    .scale > div { flex: 1; min-width: 0; }
+    /* Side margins = half the slider's thumb, so bars and thumb share one axis */
+    .bars { display: flex; align-items: flex-end; gap: 2px; height: 24px; margin: 0 12px; }
+    .bars i { flex: 1; border-radius: 2px 2px 0 0; }
+    #max-price { display: block; width: 100%; height: 28px; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; }
+    #max-price::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+    #max-price::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+    #max-price::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: 24px; height: 24px; margin-top: -10px; border: 3px solid var(--ink); border-radius: 50%; background: #fff; }
+    #max-price::-moz-range-thumb { box-sizing: border-box; width: 24px; height: 24px; border: 3px solid var(--ink); border-radius: 50%; background: #fff; }
+    #max-price:focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }
 
     /* cheap -> expensive */
     .q0 { --c: #1b7a3a; color: #fff; }
@@ -104,7 +103,7 @@
 
     .price-pin {
         background: var(--c);
-        border: 1px solid rgba(0, 0, 0, 0.35);
+        border: 1px solid var(--pin-line);
         border-radius: 10px;
         font: bold 11px/18px system-ui, sans-serif;
         text-align: center;
@@ -130,7 +129,7 @@
     .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div { background: rgba(60, 60, 70, 0.8); color: #fff; }
 
     .popup table { border-spacing: 10px 2px; margin-left: -10px; }
-    .popup th { text-align: left; font-weight: normal; color: #666; }
+    .popup th { text-align: left; font-weight: normal; color: var(--muted); }
     .popup td { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .popup tr.stale td { color: #999; }
     .popup .route { float: right; margin-left: 12px; }
@@ -139,7 +138,15 @@
 
 <body>
   <div id="map"></div>
-  <div id="price-range-box"><div id="range">Chargement des prix…</div><div id="fresh"></div></div>
+  <div id="price-range-box">
+    <div class="legend-head"><b id="legend-name">Chargement des prix…</b><span id="legend-count"></span></div>
+    <div class="scale" id="scale" hidden>
+      <span><small>min</small><span id="price-min"></span></span>
+      <div><div class="bars" id="bars" aria-hidden="true"></div><input type="range" id="max-price" step="1" aria-label="Prix maximum" /></div>
+      <span><small>max</small><span id="price-max"></span></span>
+    </div>
+    <div id="fresh" hidden></div>
+  </div>
 
   <script>
     var fuel_list = ['E10', 'E85', 'GPLc', 'Gazole', 'SP95', 'SP98'];
@@ -198,8 +205,8 @@
         return best;
     }
 
-    // Price classes (0..5) the user has tapped away in the legend
-    var hidden = new Set();
+    // Highest price to show, set with the legend's slider; null = no limit
+    var maxPrice = null;
     // Stations selling at least one ticked fuel
     var candidates = [];
 
@@ -209,11 +216,13 @@
         return cls < 0 ? 5 : cls;
     }
 
-    // Add/remove markers whose class was toggled; only the ones that changed
-    function applyHidden() {
+    function inBudget(price) { return maxPrice === null || price <= maxPrice; }
+
+    // Add/remove markers that crossed the price limit; only the ones that changed
+    function applyLimit() {
         var add = [], remove = [];
         for (var m of candidates) {
-            var show = !hidden.has(m.cls);
+            var show = inBudget(m.best.price);
             if (show === m.shown) continue;
             m.shown = show;
             (show ? add : remove).push(m);
@@ -234,36 +243,68 @@
         }
     }
 
-    // Legend: one button per colour, labelled with the class's highest price
-    function updateLegend(visible, limits, max) {
-        var box = document.getElementById('range');
+    // Legend: min, max and spread of the visible stations' best price, above a "show up to" slider.
+    // The slider and the bars count in whole cents.
+    function updateLegend(visible, limits) {
+        var el = id => document.getElementById(id);
+        var prices = visible.map(m => m.best.price).sort((a, b) => a - b);
+        var n = prices.length;
+        el('scale').hidden = !n;
+        el('legend-count').textContent = '';
         if (!selected.length) {
-            box.textContent = 'Cochez un carburant pour voir les prix';
+            el('legend-name').textContent = 'Cochez un carburant pour voir les prix';
             return;
         }
         var name = selected.join(' / ');
-        if (!visible.length) {
-            box.textContent = name + ' : aucune station dans la zone affichée';
+        if (!n) {
+            el('legend-name').textContent = name + ' : aucune station dans la zone affichée';
             return;
         }
-        var counts = [0, 0, 0, 0, 0, 0];
-        for (var m of visible) counts[m.cls]++;
-        var tops = limits.concat([max]);
-        var html = '<b>' + esc(name) + '</b> dans la zone affichée<div class="classes">';
-        for (var k = 0; k < 6; k++) {
-            var shown = !hidden.has(k);
-            var what = (k ? 'de ' + fmt(tops[k - 1]) + ' à ' : 'jusqu’à ') + fmt(tops[k]) + ' €, ' +
-                counts[k] + ' station' + (counts[k] > 1 ? 's' : '');
-            html += '<button type="button" class="q' + k + '" data-cls="' + k + '" aria-pressed="' + shown + '"' +
-                ' title="' + (shown ? 'Masquer' : 'Afficher') + ' : ' + what + '" aria-label="' + what + '">' +
-                fmt(tops[k]) + '</button>';
+        el('legend-name').textContent = name + ', €/L';
+        el('price-min').textContent = fmt(prices[0]);
+        el('price-max').textContent = fmt(prices[n - 1]);
+
+        // A few very high prices would squash all the others on the left: the last bar takes them in
+        var top = prices[n - 1], high = quantile(prices, 0.98);
+        if (top - prices[0] > 1.5 * (high - prices[0]) && high > prices[0]) top = high;
+        // Rounded up, so the lowest setting still shows the cheapest station
+        var from = Math.ceil(prices[0] * 100 - 1e-6);
+        var to = Math.max(from + 1, Math.ceil(top * 100 - 1e-6));
+        var slider = el('max-price');
+        slider.min = from;
+        slider.max = to;
+        slider.value = maxPrice === null ? to : Math.round(maxPrice * 100);
+        slider.setAttribute('aria-valuetext', maxPrice === null ? 'pas de limite' : 'jusqu’à ' + maxPrice.toFixed(2).replace('.', ',') + ' €');
+
+        var shown = prices.filter(inBudget).length;
+        var stationsText = k => k + ' station' + (k > 1 ? 's' : '');
+        el('legend-count').innerHTML = maxPrice === null ? stationsText(n)
+            : 'Jusqu’à <b>' + maxPrice.toFixed(2).replace('.', ',') + ' €</b> : ' + shown + ' sur ' + n;
+
+        el('bars').innerHTML = barsHtml(prices, from, to, limits);
+    }
+
+    // Bars above the slider: how many of the (sorted) prices fall in each slice of from..to, in cents
+    function barsHtml(prices, from, to, limits) {
+        var count = Math.min(12, to - from), width = (to - from) / count;
+        var bars = Array.from({length: count}, () => ({prices: [], shown: 0}));
+        for (var price of prices) {
+            // A bar holds the prices up to and including its right edge, like the slider
+            var i = Math.ceil((price * 100 - from) / width - 1e-6) - 1;
+            var bar = bars[Math.max(0, Math.min(count - 1, i))];
+            bar.prices.push(price);
+            if (inBudget(price)) bar.shown++;
         }
-        var masked = visible.filter(m => !m.shown).length;
-        html += '</div><div class="hint"><span>' + (hidden.size
-            ? masked + ' station' + (masked > 1 ? 's masquées' : ' masquée') + ' ici'
-            : 'Touchez une couleur pour masquer ces stations') + '</span>' +
-            (hidden.size ? '<button type="button" data-all>Tout afficher</button>' : '') + '</div>';
-        box.innerHTML = html;
+        var tallest = Math.max(...bars.map(b => b.prices.length));
+        return bars.map(function(b) {
+            var size = b.prices.length;
+            if (!size) return '<i></i>';
+            // Coloured like the station in the middle of the bar; the part above the limit is grey
+            var cls = classOf(b.prices[size >> 1], limits);
+            var part = b.shown / size * 100;
+            return '<i class="q' + cls + '" style="height:' + Math.max(3, Math.round(size / tallest * 24)) +
+                'px;background:linear-gradient(to top,var(--c) ' + part + '%,#c9ced3 ' + part + '%)"></i>';
+        }).join('');
     }
 
     // Built when the popup opens, not for all 10k stations up front
@@ -311,21 +352,24 @@
         maxClusterRadius: z => z >= 11 ? 40 : 60
     }).addTo(map);
 
-    function update() {
+    function visibleStations() {
         var bounds = map.getBounds();
-        var visible = candidates.filter(m => bounds.contains(m.getLatLng()));
+        return candidates.filter(m => bounds.contains(m.getLatLng()));
+    }
+
+    var limits;
+    function update() {
+        var visible = visibleStations();
         var ranked = dynamic ? visible : candidates;
-        var limits, max;
         if (ranked.length) {
-            // Ranked over all candidates, hidden ones included: hiding a colour doesn't reshuffle the others
+            // Ranked over all candidates, the ones above the limit included: moving the slider doesn't reshuffle the colours
             var sorted = ranked.map(m => m.best.price).sort((a, b) => a - b);
             limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
-            max = sorted[sorted.length - 1];
             for (var m of candidates) m.cls = classOf(m.best.price, limits);
         }
-        applyHidden();
+        applyLimit();
         colorizeMarkers(visible);
-        updateLegend(visible, limits, max);
+        updateLegend(visible, limits);
     }
 
     // Show only stations selling at least one ticked fuel
@@ -336,15 +380,13 @@
         update();
     }
 
-    document.getElementById('range').addEventListener('click', function(e) {
-        var b = e.target.closest('button');
-        if (!b) return;
-        if (b.hasAttribute('data-all')) hidden.clear();
-        else {
-            var k = +b.dataset.cls;
-            hidden.has(k) ? hidden.delete(k) : hidden.add(k);
-        }
-        update();
+    // The legend follows the thumb; the map, slower with thousands of markers, waits for a pause
+    var sliderTimer;
+    document.getElementById('max-price').addEventListener('input', function() {
+        maxPrice = this.value === this.max ? null : this.value / 100;
+        updateLegend(visibleStations(), limits);
+        clearTimeout(sliderTimer);
+        sliderTimer = setTimeout(update, 150);
     });
 
     var FuelBar = L.Control.extend({
@@ -366,6 +408,7 @@
                 url.searchParams.set('gas', selected.join(','));
                 history.replaceState(null, '', url);
                 localStorage.setItem('fuels', selected.join(','));
+                maxPrice = null;  // another fuel, another price scale
                 refresh();
             });
             div.querySelector('#dynamic').addEventListener('change', function() {
@@ -397,13 +440,17 @@
     });
     map.on('moveend', update);
 
-    // Newest price in the government data: makes a stalled update visible to everyone
+    // Newest price in the government data: in the map's credits, and in red in the legend when the update has stalled
     if (typeof dataTime === 'string') {
-        var fresh = document.getElementById('fresh');
-        var old = Date.now() - Date.parse(dataTime.replace(' ', 'T')) > 2 * 864e5;
-        fresh.textContent = (old ? 'Données anciennes : prix au ' : 'Prix au ') +
-            frDate(dataTime.slice(0, 10)) + ' à ' + dataTime.slice(11, 16).replace(':', 'h');
-        fresh.classList.toggle('old', old);
+        var when = frDate(dataTime.slice(0, 10)) + ' à ' + dataTime.slice(11, 16).replace(':', 'h');
+        if (Date.now() - Date.parse(dataTime.replace(' ', 'T')) > 2 * 864e5) {
+            var fresh = document.getElementById('fresh');
+            fresh.textContent = 'Données anciennes : prix au ' + when;
+            fresh.hidden = false;
+        } else {
+            // Without the year: the credits must fit on one line on phones
+            map.attributionControl.addAttribution('Prix au ' + when.replace(/\/\d{4}/, ''));
+        }
     }
 
     refresh();
