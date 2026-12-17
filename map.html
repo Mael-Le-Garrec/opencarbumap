@@ -68,10 +68,31 @@
         box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
     }
     #fresh { margin-top: 2px; font-size: 11px; color: #666; }
+    /* Colour classes double as toggles: tap one to hide those stations */
+    .classes { display: flex; gap: 3px; margin-top: 4px; }
+    .classes button {
+        flex: 1;
+        min-width: 42px;
+        min-height: 32px;
+        padding: 0 2px;
+        border: 1px solid rgba(0, 0, 0, 0.35);
+        border-radius: 6px;
+        background: var(--c);
+        font: bold 11px system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+    }
+    .classes button[aria-pressed="false"] {
+        background: repeating-linear-gradient(135deg, #fff 0 4px, #ddd 4px 8px);
+        border: 2px dashed var(--c);
+        color: #777;
+        text-decoration: line-through;
+    }
+    .classes button:focus-visible, .hint button:focus-visible { outline: 2px solid #2a6fdb; outline-offset: 2px; }
+    .hint { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            margin-top: 3px; font-size: 11px; color: #666; white-space: normal; }
+    .hint button { font: inherit; color: #2a6fdb; background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; }
     #fresh.old { color: #b3261e; font-weight: bold; }
-    .legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
-    .legend .bar { display: flex; }
-    .legend .bar span { width: 16px; height: 10px; background: var(--c); }
 
     /* cheap -> expensive */
     .q0 { --c: #1b7a3a; color: #fff; }
@@ -177,42 +198,72 @@
         return best;
     }
 
-    function colorizeMarkers(bounds) {
-        var all = stations.getLayers();
-        var visible = all.filter(m => bounds.contains(m.getLatLng()));
-        var ranked = dynamic ? visible : all;
-        if (!ranked.length) return;
-        var sorted = ranked.map(m => m.best.price).sort((a, b) => a - b);
-        var limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
+    // Price classes (0..5) the user has tapped away in the legend
+    var hidden = new Set();
+    // Stations selling at least one ticked fuel
+    var candidates = [];
+
+    // Class 0 (cheapest sixth) .. 5 (priciest sixth)
+    function classOf(price, limits) {
+        var cls = limits.findIndex(q => price <= q);
+        return cls < 0 ? 5 : cls;
+    }
+
+    // Add/remove markers whose class was toggled; only the ones that changed
+    function applyHidden() {
+        var add = [], remove = [];
+        for (var m of candidates) {
+            var show = !hidden.has(m.cls);
+            if (show === m.shown) continue;
+            m.shown = show;
+            (show ? add : remove).push(m);
+        }
+        if (remove.length) stations.removeLayers(remove);
+        if (add.length) stations.addLayers(add);
+    }
+
+    function colorizeMarkers(visible) {
         var showFuel = selected.length > 1;
         // Off-screen markers get painted when they come into view (moveend)
         for (var m of visible) {
-            var cls = limits.findIndex(q => m.best.price <= q);
-            if (cls < 0) cls = 5;
-            var key = cls + m.best.fuel + m.best.price + showFuel;
+            if (!m.shown) continue;
+            var key = m.cls + m.best.fuel + m.best.price + showFuel;
             if (m.iconKey === key) continue;
             m.iconKey = key;
-            m.setIcon(priceIcon(cls, m.best, showFuel));
+            m.setIcon(priceIcon(m.cls, m.best, showFuel));
         }
     }
 
-    // Legend: min/max of the visible stations' best price
-    function updateVisiblePriceRange(bounds) {
+    // Legend: one button per colour, labelled with the class's highest price
+    function updateLegend(visible, limits, max) {
         var box = document.getElementById('range');
         if (!selected.length) {
             box.textContent = 'Cochez un carburant pour voir les prix';
             return;
         }
-        var prices = stations.getLayers().filter(m => bounds.contains(m.getLatLng())).map(m => m.best.price);
         var name = selected.join(' / ');
-        if (!prices.length) {
+        if (!visible.length) {
             box.textContent = name + ' : aucune station dans la zone affichée';
             return;
         }
-        box.innerHTML = '<b>' + name + '</b> dans la zone affichée' +
-            '<div class="legend">moins cher ' + fmt(Math.min(...prices)) + ' €' +
-            '<span class="bar"><span class="q0"></span><span class="q1"></span><span class="q2"></span><span class="q3"></span><span class="q4"></span><span class="q5"></span></span>' +
-            fmt(Math.max(...prices)) + ' € plus cher</div>';
+        var counts = [0, 0, 0, 0, 0, 0];
+        for (var m of visible) counts[m.cls]++;
+        var tops = limits.concat([max]);
+        var html = '<b>' + esc(name) + '</b> dans la zone affichée<div class="classes">';
+        for (var k = 0; k < 6; k++) {
+            var shown = !hidden.has(k);
+            var what = (k ? 'de ' + fmt(tops[k - 1]) + ' à ' : 'jusqu’à ') + fmt(tops[k]) + ' €, ' +
+                counts[k] + ' station' + (counts[k] > 1 ? 's' : '');
+            html += '<button type="button" class="q' + k + '" data-cls="' + k + '" aria-pressed="' + shown + '"' +
+                ' title="' + (shown ? 'Masquer' : 'Afficher') + ' : ' + what + '" aria-label="' + what + '">' +
+                fmt(tops[k]) + '</button>';
+        }
+        var masked = visible.filter(m => !m.shown).length;
+        html += '</div><div class="hint"><span>' + (hidden.size
+            ? masked + ' station' + (masked > 1 ? 's masquées' : ' masquée') + ' ici'
+            : 'Touchez une couleur pour masquer ces stations') + '</span>' +
+            (hidden.size ? '<button type="button" data-all>Tout afficher</button>' : '') + '</div>';
+        box.innerHTML = html;
     }
 
     // Built when the popup opens, not for all 10k stations up front
@@ -261,17 +312,40 @@
     }).addTo(map);
 
     function update() {
-        colorizeMarkers(map.getBounds());
-        updateVisiblePriceRange(map.getBounds());
+        var bounds = map.getBounds();
+        var visible = candidates.filter(m => bounds.contains(m.getLatLng()));
+        var ranked = dynamic ? visible : candidates;
+        var limits, max;
+        if (ranked.length) {
+            // Ranked over all candidates, hidden ones included: hiding a colour doesn't reshuffle the others
+            var sorted = ranked.map(m => m.best.price).sort((a, b) => a - b);
+            limits = [1, 2, 3, 4, 5].map(k => quantile(sorted, k / 6));
+            max = sorted[sorted.length - 1];
+            for (var m of candidates) m.cls = classOf(m.best.price, limits);
+        }
+        applyHidden();
+        colorizeMarkers(visible);
+        updateLegend(visible, limits, max);
     }
 
     // Show only stations selling at least one ticked fuel
     function refresh() {
-        for (var m of allMarkers) m.best = bestPrice(m);
+        for (var m of allMarkers) { m.best = bestPrice(m); m.shown = false; }
         stations.clearLayers();
-        stations.addLayers(allMarkers.filter(m => m.best));
+        candidates = allMarkers.filter(m => m.best);
         update();
     }
+
+    document.getElementById('range').addEventListener('click', function(e) {
+        var b = e.target.closest('button');
+        if (!b) return;
+        if (b.hasAttribute('data-all')) hidden.clear();
+        else {
+            var k = +b.dataset.cls;
+            hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+        }
+        update();
+    });
 
     var FuelBar = L.Control.extend({
         options: {position: 'topleft'},
